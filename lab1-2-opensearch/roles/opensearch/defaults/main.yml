@@ -1,0 +1,19 @@
+---
+opensearch_version: "3.8.0"
+opensearch_cluster_name: opensearch-lab
+opensearch_node_name: "{{ inventory_hostname }}"
+opensearch_bind_address: "127.0.0.1"
+opensearch_http_port: 9200
+opensearch_heap: 1g
+opensearch_max_map_count: 262144
+opensearch_dashboards_bind_address: "127.0.0.1"
+opensearch_dashboards_port: 5601
+opensearch_security_lab_enabled: true
+opensearch_api_host: "127.0.0.1"
+opensearch_readiness_retries: 30
+opensearch_readiness_delay: 5
+opensearch_admin_password: ""
+opensearch_dashboards_password: ""
+opensearch_writer_password: ""
+opensearch_reader_password: ""
+opensearch_cluster_admin_password: ""

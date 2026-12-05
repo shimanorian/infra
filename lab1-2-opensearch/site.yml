@@ -1,0 +1,6 @@
+---
+- name: Deploy OpenSearch and Dashboards
+  hosts: opensearch_nodes
+  become: true
+  roles:
+    - opensearch

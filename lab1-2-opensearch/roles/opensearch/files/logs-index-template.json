@@ -1,0 +1,19 @@
+{
+  "index_patterns": ["logs"],
+  "priority": 500,
+  "data_stream": {},
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp": {"type": "date"},
+        "message": {"type": "text"},
+        "lab_run": {"type": "keyword"}
+      }
+    }
+  }
+}

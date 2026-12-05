@@ -1,0 +1,9 @@
+server.host: {{ opensearch_dashboards_bind_address | to_json }}
+server.port: {{ opensearch_dashboards_port }}
+opensearch.hosts: [{{ opensearch_api_url | to_json }}]
+opensearch.ssl.verificationMode: none
+opensearch.username: {{ opensearch_dashboards_user | to_json }}
+opensearch.password: {{ opensearch_dashboards_password | to_json }}
+opensearch.requestHeadersAllowlist: [authorization, securitytenant]
+opensearch_security.multitenancy.enabled: true
+opensearch_security.cookie.secure: false

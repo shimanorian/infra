@@ -1,0 +1,49 @@
+---
+- name: Check that both systemd services are active and enabled
+  ansible.builtin.service_facts:
+  when: molecule_check_systemd | default(true) | bool
+
+- name: Require active and enabled services
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services[item].state == 'running'
+      - ansible_facts.services[item].status == 'enabled'
+  loop: [opensearch.service, opensearch-dashboards.service]
+  when: molecule_check_systemd | default(true) | bool
+
+- name: Get cluster health
+  ansible.builtin.uri:
+    url: "{{ opensearch_api_url }}/_cluster/health"
+  register: os_health
+  no_log: true
+
+- name: Get the logs stream
+  ansible.builtin.uri:
+    url: "{{ opensearch_api_url }}/_data_stream/logs"
+  register: os_stream
+  no_log: true
+
+- name: Get the Dashboards status
+  ansible.builtin.uri:
+    url: "http://{{ opensearch_api_host }}:{{ opensearch_dashboards_port }}/api/status"
+    follow_redirects: none
+  register: os_ui
+  no_log: true
+
+- name: Require a healthy single node, a backing index and healthy Dashboards
+  ansible.builtin.assert:
+    that:
+      - os_health.json.number_of_nodes == 1
+      - os_health.json.status in ['green', 'yellow']
+      - os_health.json.active_primary_shards > 0
+      - os_stream.json.data_streams[0].name == 'logs'
+      - os_stream.json.data_streams[0].indices | length > 0
+      - os_ui.json.version.number == opensearch_version
+      - os_ui.json.status.overall.state == 'green'
+
+- name: Show health and version
+  ansible.builtin.debug:
+    msg:
+      cluster_health: "{{ os_health.json }}"
+      dashboards_version: "{{ os_ui.json.version.number }}"
+      dashboards_state: "{{ os_ui.json.status.overall.state }}"

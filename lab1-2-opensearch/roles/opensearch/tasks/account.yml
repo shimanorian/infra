@@ -1,0 +1,60 @@
+---
+- name: Check that the supplied credentials work
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/account"
+    url_username: "{{ os_account.name }}"
+    url_password: "{{ os_account.password }}"
+    status_code: [200, 401]
+  register: os_account_auth
+
+- name: Read direct assignments for this internal user
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/internalusers/{{ os_account.name }}"
+    status_code: [200, 404]
+  register: os_current_user
+
+- name: Create or reconcile the internal user
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/internalusers/{{ os_account.name }}"
+    method: PUT
+    body_format: json
+    body:
+      password: "{{ os_account.password }}"
+      backend_roles: []
+      opendistro_security_roles: []
+    status_code: [200, 201]
+  vars:
+    os_user: "{{ os_current_user.json[os_account.name] | default({}) }}"
+  when: >-
+    os_current_user.status == 404
+    or os_account_auth.status == 401
+    or (os_user.backend_roles | default([]) | length) > 0
+    or (os_user.opendistro_security_roles | default([]) | length) > 0
+    or (os_user.opensearch_security_roles | default([]) | length) > 0
+  changed_when: true
+
+- name: Read the role mapping
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/rolesmapping/{{ os_account.role }}"
+    status_code: [200, 404]
+  register: os_current_mapping
+
+- name: Map the role to its dedicated user
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/rolesmapping/{{ os_account.role }}"
+    method: PUT
+    body_format: json
+    body:
+      users: ["{{ os_account.name }}"]
+      backend_roles: []
+      hosts: []
+    status_code: [200, 201]
+  vars:
+    os_mapping: "{{ os_current_mapping.json[os_account.role] | default({}) }}"
+  when: >-
+    os_current_mapping.status == 404
+    or os_mapping.users | default([]) != [os_account.name]
+    or (os_mapping.backend_roles | default([]) | length) > 0
+    or (os_mapping.and_backend_roles | default([]) | length) > 0
+    or (os_mapping.hosts | default([]) | length) > 0
+  changed_when: true

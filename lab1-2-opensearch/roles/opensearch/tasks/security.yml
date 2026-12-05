@@ -1,0 +1,87 @@
+---
+- name: Configure least-privilege roles and accounts
+  block:
+    - name: Read existing lab roles
+      ansible.builtin.uri:
+        url: "{{ opensearch_security_api }}/roles"
+      register: os_existing_roles
+
+    - name: Ensure the lab roles match the required permissions
+      ansible.builtin.uri:
+        url: "{{ opensearch_security_api }}/roles/{{ item.name }}"
+        method: PUT
+        body_format: json
+        body: "{{ os_role_spec }}"
+        status_code: [200, 201]
+      vars:
+        os_role_spec:
+          cluster_permissions: "{{ item.cluster_permissions }}"
+          index_permissions: "{{ item.index_permissions }}"
+        os_role_current: "{{ os_existing_roles.json[item.name] | default({}) }}"
+        os_current_index_permissions: >-
+          {{ (os_role_current.index_permissions | default([])) | map(attribute='index_patterns') | list }}
+        os_current_index_actions: >-
+          {{ (os_role_current.index_permissions | default([])) | map(attribute='allowed_actions') | list }}
+      loop: "{{ opensearch_lab_roles }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: >-
+        (os_role_current.cluster_permissions | default(none)) != item.cluster_permissions
+        or os_current_index_permissions != (item.index_permissions | map(attribute='index_patterns') | list)
+        or os_current_index_actions != (item.index_permissions | map(attribute='allowed_actions') | list)
+        or (os_role_current.tenant_permissions | default([]) | length) > 0
+      changed_when: true
+
+    - name: Ensure each lab account exists and maps to its assigned role
+      ansible.builtin.include_tasks: account.yml
+      loop: "{{ opensearch_lab_accounts }}"
+      loop_control:
+        loop_var: os_account
+        label: "{{ os_account.name }}"
+      no_log: true
+
+    - name: Read the logs index template
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/_index_template/lab-logs"
+        status_code: [200, 404]
+      register: os_logs_template
+
+    - name: Install the logs index template
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/_index_template/lab-logs"
+        method: PUT
+        body_format: json
+        body: "{{ os_logs_spec }}"
+      vars:
+        os_logs_spec: "{{ lookup('ansible.builtin.file', 'logs-index-template.json') | from_json }}"
+        os_current_template: "{{ os_logs_template.json.index_templates[0].index_template | default({}) }}"
+      when: >-
+        os_logs_template.status == 404
+        or os_current_template.index_patterns | default([]) != os_logs_spec.index_patterns
+        or os_current_template.priority | default(0) != os_logs_spec.priority
+        or os_current_template.data_stream is not defined
+        or os_current_template.template.mappings | default({}) != os_logs_spec.template.mappings
+        or (os_current_template.template.settings.index.number_of_replicas | default(-1) | int) != 0
+        or (os_current_template.template.settings.index.number_of_shards | default(-1) | int) != 1
+      changed_when: true
+
+    - name: Read the logs data stream
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/_data_stream/logs"
+        status_code: [200, 404]
+      register: os_data_stream
+
+    - name: Create the logs data stream when absent
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/_data_stream/logs"
+        method: PUT
+      when: os_data_stream.status == 404
+      changed_when: true
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: admin
+      url_password: "{{ opensearch_admin_password }}"
+      force_basic_auth: true
+      validate_certs: false
+      use_proxy: false
+  no_log: true

@@ -1,0 +1,74 @@
+---
+- name: Verify the service and the three permission profiles
+  hosts: opensearch_nodes
+  gather_facts: false
+  vars_files:
+    - ../../roles/opensearch/defaults/main.yml
+    - ../../roles/opensearch/vars/main.yml
+    - ../../inventory/group_vars/all/settings.yml
+  vars:
+    os_run_id: "{{ molecule_run_id.stdout }}"
+    os_foreign_index: "molecule-private-{{ os_run_id }}"
+    os_logs_fixture: "logs-molecule-{{ os_run_id }}"
+    os_test_event:
+      "@timestamp": "{{ molecule_timestamp.stdout }}"
+      message: Molecule permissions check
+      lab_run: "{{ os_run_id }}"
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: admin
+      url_password: "{{ opensearch_admin_password }}"
+      force_basic_auth: true
+      validate_certs: false
+      use_proxy: false
+  tasks:
+    - name: Scenario 0 · Installation and service readiness
+      ansible.builtin.import_tasks: verify-install.yml
+
+    - name: Generate the unique test identifier
+      ansible.builtin.command: cat /proc/sys/kernel/random/uuid
+      register: molecule_run_id
+      changed_when: false
+
+    - name: Generate an ISO 8601 timestamp
+      ansible.builtin.command: date -u +%Y-%m-%dT%H:%M:%SZ
+      register: molecule_timestamp
+      changed_when: false
+
+    - name: Run the three dependent role scenarios
+      block:
+        - name: Create isolated fixture indices
+          ansible.builtin.uri:
+            url: "{{ opensearch_api_url }}/{{ item }}"
+            method: PUT
+            body_format: json
+            body:
+              settings:
+                number_of_replicas: 0
+          loop: ["{{ os_foreign_index }}", "{{ os_logs_fixture }}"]
+          no_log: true
+
+        - name: Scenario 1 · Writer
+          ansible.builtin.include_tasks: verify-writer.yml
+
+        - name: Scenario 2 · Reader
+          ansible.builtin.include_tasks: verify-reader.yml
+
+        - name: Scenario 3 · Cluster administrator
+          ansible.builtin.include_tasks: verify-cluster-admin.yml
+      always:
+        - name: Delete the document added by this run
+          ansible.builtin.uri:
+            url: "{{ opensearch_api_url }}/{{ os_written.json._index }}/_doc/{{ os_written.json._id }}?refresh=true"
+            method: DELETE
+            status_code: [200, 404]
+          when: os_written.json._id is defined
+          no_log: true
+
+        - name: Remove this run's fixture indices
+          ansible.builtin.uri:
+            url: "{{ opensearch_api_url }}/{{ item }}"
+            method: DELETE
+            status_code: [200, 404]
+          loop: ["{{ os_foreign_index }}", "{{ os_logs_fixture }}"]
+          no_log: true

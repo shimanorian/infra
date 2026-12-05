@@ -1,0 +1,19 @@
+cluster.name: {{ opensearch_cluster_name | to_json }}
+node.name: {{ opensearch_node_name | to_json }}
+path.data: /var/lib/opensearch
+path.logs: /var/log/opensearch
+network.host: {{ opensearch_bind_address | to_json }}
+http.port: {{ opensearch_http_port }}
+discovery.type: single-node
+plugins.security.ssl.transport.pemcert_filepath: esnode.pem
+plugins.security.ssl.transport.pemkey_filepath: esnode-key.pem
+plugins.security.ssl.transport.pemtrustedcas_filepath: root-ca.pem
+plugins.security.ssl.transport.enforce_hostname_verification: false
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: esnode.pem
+plugins.security.ssl.http.pemkey_filepath: esnode-key.pem
+plugins.security.ssl.http.pemtrustedcas_filepath: root-ca.pem
+plugins.security.allow_unsafe_democertificates: true
+plugins.security.allow_default_init_securityindex: true
+plugins.security.authcz.admin_dn: ['CN=kirk,OU=client,O=client,L=test,C=de']
+plugins.security.restapi.roles_enabled: [all_access, security_rest_api_access]

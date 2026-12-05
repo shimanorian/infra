@@ -1,0 +1,39 @@
+---
+- name: Verify writer credentials and permitted and denied operations
+  block:
+    - name: Write a document to logs and wait for it to be searchable
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/logs/_doc?refresh=wait_for"
+        method: POST
+        body_format: json
+        body: "{{ os_test_event }}"
+        status_code: 201
+      register: os_written
+      no_log: true
+
+    - name: Require a new document in a backing index of logs
+      ansible.builtin.assert:
+        that:
+          - os_written.json.result == 'created'
+          - os_written.json._index.startswith('.ds-logs-')
+          - os_written.json._id | length > 0
+
+    - name: Require HTTP 403 for search, other-index write and cluster health
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/{{ item.path }}"
+        method: "{{ item.method }}"
+        body: "{{ item.body | default(omit) }}"
+        body_format: "{{ 'json' if item.body is defined else 'raw' }}"
+        status_code: 403
+      loop:
+        - {path: "logs/_search", method: GET}
+        - {path: "{{ os_foreign_index }}/_doc", method: POST, body: {message: Forbidden}}
+        - {path: "_cluster/health", method: GET}
+      no_log: true
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ opensearch_writer_user }}"
+      url_password: "{{ opensearch_writer_password }}"
+      force_basic_auth: true
+      validate_certs: false
+      use_proxy: false

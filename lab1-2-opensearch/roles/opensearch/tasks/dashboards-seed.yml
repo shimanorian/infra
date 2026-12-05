@@ -1,0 +1,36 @@
+---
+- name: Read the initial internal-user database
+  ansible.builtin.slurp:
+    src: "{{ opensearch_config_dir }}/opensearch-security/internal_users.yml"
+  register: os_security_seed_file
+  no_log: true
+
+- name: Replace the demo hash used to seed the reserved Dashboards account
+  block:
+    - name: Hash the supplied service password without passing it in the command line
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import bcrypt
+            import sys
+            password = sys.stdin.buffer.read()
+            print(bcrypt.hashpw(password, bcrypt.gensalt(rounds=12)).decode("ascii"))
+        stdin: "{{ opensearch_dashboards_password }}"
+        stdin_add_newline: false
+      register: os_dashboards_hash
+      changed_when: false
+
+    - name: Render the protected internal-user seed
+      ansible.builtin.template:
+        src: internal_users.yml.j2
+        dest: "{{ opensearch_config_dir }}/opensearch-security/internal_users.yml"
+        owner: root
+        group: opensearch
+        mode: "0640"
+      notify: Restart OpenSearch
+  vars:
+    os_security_seed: "{{ os_security_seed_file.content | b64decode | from_yaml }}"
+  when: os_security_seed[opensearch_dashboards_user].description == 'Demo OpenSearch Dashboards user'
+  no_log: true

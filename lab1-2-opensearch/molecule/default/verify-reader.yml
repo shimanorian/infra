@@ -1,0 +1,41 @@
+---
+- name: Verify reader permissions
+  block:
+    - name: Find the document from scenario 1 through logs*
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/logs*/_search"
+        method: POST
+        body_format: json
+        body:
+          query:
+            term:
+              lab_run: "{{ os_run_id }}"
+      register: os_reader_search
+      no_log: true
+
+    - name: Require the exact document written in scenario 1
+      ansible.builtin.assert:
+        that:
+          - os_reader_search.json.hits.hits | length == 1
+          - os_reader_search.json.hits.hits[0]._id == os_written.json._id
+          - os_reader_search.json.hits.hits[0]._source.message == os_test_event.message
+
+    - name: Require HTTP 403 for writing, deleting an index and reading outside logs*
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/{{ item.path }}"
+        method: "{{ item.method }}"
+        body: "{{ item.body | default(omit) }}"
+        body_format: "{{ 'json' if item.body is defined else 'raw' }}"
+        status_code: 403
+      loop:
+        - {path: "{{ os_logs_fixture }}/_doc", method: POST, body: {message: Forbidden}}
+        - {path: "{{ os_logs_fixture }}", method: DELETE}
+        - {path: "{{ os_foreign_index }}/_search", method: GET}
+      no_log: true
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ opensearch_reader_user }}"
+      url_password: "{{ opensearch_reader_password }}"
+      force_basic_auth: true
+      validate_certs: false
+      use_proxy: false

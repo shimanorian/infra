@@ -1,0 +1,18 @@
+---
+ansible:
+  cfg:
+    inventory:
+      host_pattern_mismatch: error
+  executor:
+    args:
+      ansible_playbook:
+        - --inventory=${LAB_MOLECULE_INVENTORY:-../../inventory/hosts.yml}
+  playbooks:
+    converge: converge.yml
+    verify: verify.yml
+scenario:
+  test_sequence:
+    - syntax
+    - converge
+    - idempotence
+    - verify

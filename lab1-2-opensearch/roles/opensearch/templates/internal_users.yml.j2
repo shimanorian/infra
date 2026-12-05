@@ -1,0 +1,2 @@
+{% set override = {'hash': os_dashboards_hash.stdout, 'description': 'Dashboards service user configured by Ansible'} %}
+{{ os_security_seed | combine({opensearch_dashboards_user: override}, recursive=true) | to_nice_yaml(indent=2) }}

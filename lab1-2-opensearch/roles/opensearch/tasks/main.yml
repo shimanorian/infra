@@ -1,0 +1,83 @@
+---
+- name: Verify that the target is Debian or Ubuntu with systemd
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution in ['Debian', 'Ubuntu']
+      - ansible_facts.service_mgr == 'systemd'
+
+- name: Verify that passwords are supplied
+  ansible.builtin.assert:
+    that:
+      - opensearch_admin_password | length >= 12
+      - opensearch_dashboards_password | length >= 12
+      - not opensearch_security_lab_enabled or opensearch_writer_password | length >= 12
+      - not opensearch_security_lab_enabled or opensearch_reader_password | length >= 12
+      - not opensearch_security_lab_enabled or opensearch_cluster_admin_password | length >= 12
+    fail_msg: Supply passwords using inventory variables or the documented environment variables.
+  no_log: true
+
+- name: Install native packages
+  ansible.builtin.import_tasks: install.yml
+
+- name: Configure OpenSearch and wait for its API
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Verify the Dashboards service credentials
+  ansible.builtin.uri:
+    url: "{{ opensearch_security_api }}/account"
+    url_username: "{{ opensearch_dashboards_user }}"
+    url_password: "{{ opensearch_dashboards_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    use_proxy: false
+    status_code: 200
+  no_log: true
+
+- name: Provision the lab roles and the logs stream
+  ansible.builtin.import_tasks: security.yml
+  when: opensearch_security_lab_enabled | bool
+
+- name: Install the matching Dashboards package
+  ansible.builtin.apt:
+    name: "opensearch-dashboards={{ opensearch_version }}"
+    state: present
+    policy_rc_d: 101
+    dpkg_options: force-confdef,force-confold
+  notify: Restart Dashboards
+
+- name: Render local Dashboards settings
+  ansible.builtin.template:
+    src: opensearch_dashboards.yml.j2
+    dest: "{{ opensearch_dashboards_config_dir }}/opensearch_dashboards.yml"
+    owner: root
+    group: opensearch-dashboards
+    mode: "0640"
+  no_log: true
+  notify: Restart Dashboards
+
+- name: Apply Dashboards configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Dashboards
+  ansible.builtin.systemd_service:
+    name: opensearch-dashboards
+    enabled: true
+    state: started
+
+- name: Wait for the Dashboards status API
+  ansible.builtin.uri:
+    url: "http://{{ opensearch_api_host }}:{{ opensearch_dashboards_port }}/api/status"
+    url_username: admin
+    url_password: "{{ opensearch_admin_password }}"
+    force_basic_auth: true
+    follow_redirects: none
+    use_proxy: false
+    status_code: 200
+  register: os_dashboards_status
+  until:
+    - os_dashboards_status.status | default(-1) == 200
+    - os_dashboards_status.json.version.number | default('') == opensearch_version
+    - os_dashboards_status.json.status.overall.state | default('') == 'green'
+  retries: "{{ opensearch_readiness_retries }}"
+  delay: "{{ opensearch_readiness_delay }}"
+  no_log: true

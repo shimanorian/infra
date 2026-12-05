@@ -1,0 +1,9 @@
+{% for line in (os_jvm_options.content | b64decode).splitlines() %}
+{% if line.startswith('-Xms') %}
+-Xms{{ opensearch_heap }}
+{% elif line.startswith('-Xmx') %}
+-Xmx{{ opensearch_heap }}
+{% else %}
+{{ line }}
+{% endif %}
+{% endfor %}

@@ -1,0 +1,34 @@
+---
+opensearch_config_dir: /etc/opensearch
+opensearch_dashboards_config_dir: /etc/opensearch-dashboards
+opensearch_api_url: "https://{{ opensearch_api_host }}:{{ opensearch_http_port }}"
+opensearch_security_api: "{{ opensearch_api_url }}/_plugins/_security/api"
+opensearch_dashboards_user: kibanaserver
+opensearch_writer_user: lab_logs_writer
+opensearch_reader_user: lab_logs_reader
+opensearch_cluster_admin_user: lab_cluster_admin
+opensearch_lab_roles:
+  - name: lab_logs_write
+    cluster_permissions:
+      - "indices:data/write/bulk*"
+    index_permissions:
+      - index_patterns: [logs]
+        allowed_actions: ["indices:data/write/index*", "indices:data/write/bulk*"]
+  - name: lab_logs_read
+    cluster_permissions: []
+    index_permissions:
+      - index_patterns: ["logs*"]
+        allowed_actions: [read]
+  - name: lab_cluster_admin
+    cluster_permissions: ["cluster:monitor/*", "cluster:admin/settings/update"]
+    index_permissions: []
+opensearch_lab_accounts:
+  - name: "{{ opensearch_writer_user }}"
+    role: lab_logs_write
+    password: "{{ opensearch_writer_password }}"
+  - name: "{{ opensearch_reader_user }}"
+    role: lab_logs_read
+    password: "{{ opensearch_reader_password }}"
+  - name: "{{ opensearch_cluster_admin_user }}"
+    role: lab_cluster_admin
+    password: "{{ opensearch_cluster_admin_password }}"

@@ -1,0 +1,36 @@
+---
+- name: Verify cluster administrator permissions
+  block:
+    - name: Read cluster settings, state and version
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}{{ item }}"
+      loop: ["/_cluster/settings", "/_cluster/state/cluster_manager_node", "/"]
+      register: os_cluster_responses
+      no_log: true
+
+    - name: Validate cluster settings and state and require the expected version
+      ansible.builtin.assert:
+        that:
+          - os_cluster_responses.results[0].json.persistent is mapping
+          - os_cluster_responses.results[0].json.transient is mapping
+          - os_cluster_responses.results[1].json.cluster_manager_node | length > 0
+          - os_cluster_responses.results[2].json.version.number == opensearch_version
+
+    - name: Require HTTP 403 for reading and writing logs data
+      ansible.builtin.uri:
+        url: "{{ opensearch_api_url }}/{{ item.path }}"
+        method: "{{ item.method }}"
+        body: "{{ item.body | default(omit) }}"
+        body_format: "{{ 'json' if item.body is defined else 'raw' }}"
+        status_code: 403
+      loop:
+        - {path: "logs*/_search", method: GET}
+        - {path: "{{ os_logs_fixture }}/_doc", method: POST, body: {message: Forbidden}}
+      no_log: true
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ opensearch_cluster_admin_user }}"
+      url_password: "{{ opensearch_cluster_admin_password }}"
+      force_basic_auth: true
+      validate_certs: false
+      use_proxy: false

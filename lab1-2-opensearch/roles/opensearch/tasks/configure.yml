@@ -1,0 +1,73 @@
+---
+- name: Install persistent kernel setting
+  ansible.builtin.template:
+    src: opensearch.sysctl.j2
+    dest: /etc/sysctl.d/90-opensearch-lab.conf
+    mode: "0644"
+
+- name: Read current memory map limit
+  ansible.builtin.command: sysctl -n vm.max_map_count
+  register: os_vm_max_map_count
+  changed_when: false
+
+- name: Apply the memory map limit when needed
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-opensearch-lab.conf
+  when: os_vm_max_map_count.stdout | int < opensearch_max_map_count | int
+
+- name: Render OpenSearch settings
+  ansible.builtin.template:
+    src: opensearch.yml.j2
+    dest: "{{ opensearch_config_dir }}/opensearch.yml"
+    owner: root
+    group: opensearch
+    mode: "0640"
+  notify: Restart OpenSearch
+
+- name: Read the packaged JVM options
+  ansible.builtin.slurp:
+    src: "{{ opensearch_config_dir }}/jvm.options"
+  register: os_jvm_options
+
+- name: Set a single pair of JVM heap flags
+  ansible.builtin.template:
+    src: jvm.options.j2
+    dest: "{{ opensearch_config_dir }}/jvm.options"
+    owner: root
+    group: opensearch
+    mode: "0640"
+  notify: Restart OpenSearch
+
+- name: Seed the reserved Dashboards service account before starting OpenSearch
+  ansible.builtin.import_tasks: dashboards-seed.yml
+
+- name: Apply OpenSearch configuration changes before using the API
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start OpenSearch
+  ansible.builtin.systemd_service:
+    name: opensearch
+    enabled: true
+    state: started
+
+- name: Wait until the single-node cluster has allocated its primary shards
+  ansible.builtin.uri:
+    url: "{{ opensearch_api_url }}/_cluster/health?wait_for_status=yellow&timeout=5s"
+    url_username: admin
+    url_password: "{{ opensearch_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    use_proxy: false
+    status_code: 200
+  register: os_cluster_health
+  until:
+    - os_cluster_health.status | default(-1) == 200
+    - not (os_cluster_health.json.timed_out | default(true))
+    - (os_cluster_health.json.number_of_nodes | default(0)) == 1
+    - (os_cluster_health.json.status | default('red')) in ['green', 'yellow']
+  retries: "{{ opensearch_readiness_retries }}"
+  delay: "{{ opensearch_readiness_delay }}"
+  no_log: true
+
+- name: Show health output for the report
+  ansible.builtin.debug:
+    var: os_cluster_health.json

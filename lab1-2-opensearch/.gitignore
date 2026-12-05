@@ -1,0 +1,6 @@
+.venv/
+.env
+.env.*
+*.retry
+*.log
+__pycache__/

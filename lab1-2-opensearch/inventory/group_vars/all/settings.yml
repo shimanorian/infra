@@ -1,0 +1,5 @@
+opensearch_admin_password: "{{ lookup('ansible.builtin.env', 'OS_ADMIN_PASSWORD') }}"
+opensearch_dashboards_password: "{{ lookup('ansible.builtin.env', 'OS_DASHBOARDS_PASSWORD') }}"
+opensearch_writer_password: "{{ lookup('ansible.builtin.env', 'OS_WRITER_PASSWORD') }}"
+opensearch_reader_password: "{{ lookup('ansible.builtin.env', 'OS_READER_PASSWORD') }}"
+opensearch_cluster_admin_password: "{{ lookup('ansible.builtin.env', 'OS_CLUSTER_ADMIN_PASSWORD') }}"
